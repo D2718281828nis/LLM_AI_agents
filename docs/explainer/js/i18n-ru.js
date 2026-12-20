@@ -182,6 +182,31 @@
     'compiled →': 'скомпилировано →', '(compile first)': '(сначала скомпилируйте)', '(no idea)': '(не знаю)',
     'Words outside the training vocabulary are invisible to this toy "LM". A real LM generalises far better — but the optimiser loop is identical.':
       'Слова вне обучающего словаря этой игрушечной «LM» не видны (а он английский). Настоящая LM обобщает гораздо лучше — но цикл оптимизатора тот же.',
+    // §6.4 RAG pipeline
+    'Live: compile a 3-step RAG pipeline against one final metric': 'Интерактив: компилируем RAG-пайплайн из 3 шагов под одну итоговую метрику',
+    'Model': 'Модель', 'Metric': 'Метрика',
+    'Cloud LLM (GPT-4o / Claude 3.5 class)': 'Облачная LLM (уровня GPT-4o / Claude 3.5)', 'Local 8B (Qwen / Llama / Gemma)': 'Локальная 8B (Qwen / Llama / Gemma)',
+    'Faithfulness to the context': 'Верность контексту (без галлюцинаций)', 'Exact match with the reference': 'Точное совпадение с эталоном',
+    'Back to hand-written prompts': 'Вернуть ручные промпты',
+    'Query rewriting': 'Переписывание запроса', 'Reranking': 'Реранжирование', 'Synthesis': 'Синтез ответа',
+    '1 · Query rewriting': '1 · Переписывание запроса', '2 · Reranking': '2 · Реранжирование', '3 · Synthesis': '3 · Синтез ответа',
+    'Long, detailed instruction': 'Длинная подробная инструкция', 'Short instruction + 2 demos': 'Короткая инструкция + 2 примера',
+    'Short instruction, no demos': 'Короткая инструкция без примеров', 'Detailed relevance rubric': 'Подробная рубрика релевантности',
+    'One-line criterion + 3 demos': 'Критерий в строку + 3 примера', 'One-line criterion, no demos': 'Критерий в строку без примеров',
+    'Answer as briefly as possible': 'Отвечай как можно короче', 'Cite a chunk for every claim': 'Ссылайся на чанк в каждом утверждении',
+    'Cite every claim, refuse if not in context + demos': 'Ссылки + отказ без контекста + примеры',
+    'chosen by the optimizer': 'выбрано оптимизатором', 'compiled for another setup': 'скомпилировано под другие условия', 'written by hand': 'написано вручную',
+    'End-to-end score, current prompts': 'Итоговая метрика, текущие промпты', 'Best found by the optimizer': 'Лучшее, что нашёл оптимизатор',
+    'Running every combination on the dev set: only the final score is measured.': 'Прогоняем каждую комбинацию на dev-выборке и измеряем только итоговую метрику.',
+    'The optimizer kept the combination with the best final score for this model and metric. Switch the model or the metric and compile again.':
+      'Оптимизатор оставил комбинацию с лучшей итоговой метрикой для этой модели и метрики. Смените модель или метрику и скомпилируйте снова.',
+    'The model or the metric changed, so these prompts are now just text tuned for something else. Compile again.':
+      'Модель или метрика сменилась, и эти промпты теперь просто текст, подобранный под другое. Скомпилируйте заново.',
+    'Only the final score is visible. Which of the three prompts is the weak link? Change one at a time, or let the optimizer search.':
+      'Видна только итоговая метрика. Какой из трёх промптов — слабое звено? Меняйте по одному или дайте поиск оптимизатору.',
+    'end-to-end dev score per candidate · line = best so far': 'итог на dev по кандидатам · линия = лучший пока',
+    'press optimizer.compile()': 'нажмите optimizer.compile()',
+    'The program: fixed. Only instructions and demos are compiled': 'Программа фиксирована, компилируются только инструкции и примеры',
 
     // ---- §7 critic, judge, rubric
     'Live: a critic loop (simulated quality dynamics)': 'Интерактив: цикл с критиком (динамика качества смоделирована)',
@@ -334,6 +359,8 @@
     [/^zero-shot (\d+%)$/, m => `zero-shot ${m[1]}`],
     [/^dev (\d+%)$/, m => `dev ${m[1]}`],
     [/^candidate (\d+)$/, m => `кандидат ${m[1]}`],
+    [/^candidate \(of (\d+)\) →$/, m => `кандидат (из ${m[1]}) →`],
+    [/^hand-written (\d+%)$/, m => `вручную ${m[1]}`],
     // §7
     [/^accept bar (.+)$/, m => `порог принятия ${m[1]}`],
     [/^ROUND (\d+)$/, m => `РАУНД ${m[1]}`],

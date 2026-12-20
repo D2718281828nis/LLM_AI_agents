@@ -306,7 +306,43 @@
       <p class="fig-caption">The black tick on the bottom bar is the winner's dev score. The gap between it and the blue test bar is the optimiser overfitting a 20-example dev set. Try a few data splits.</p>
 
       <div class="prose">
-        <h3><span class="sub">6.3</span>What to take away</h3>
+        <h3><span class="sub">6.3</span>Why DSPy pays off in RAG systems</h3>
+        <p><b>1. End-to-end optimization of several steps (multi-hop and agents).</b> In a complex RAG system, several LLM calls sit between the
+          user's question and the answer:</p>
+        <ul>
+          <li><b>Query rewriting / decomposition</b> splits a hard question into sub-queries;</li>
+          <li><b>Reranking / filtering</b> drops irrelevant chunks;</li>
+          <li><b>Synthesis</b> writes the answer with citations to the sources.</li>
+        </ul>
+        <p>By hand, you cannot tell which prompt spoiled the final answer. A DSPy optimizer (<code>MIPROv2</code>, <code>BootstrapFewShot</code>
+          and others) runs the whole graph on a validation set and picks the instructions and few-shot demos for every step itself, maximizing
+          the final metric, such as factual accuracy or the absence of hallucinations.</p>
+        <p><b>2. Portability across models, local ones included.</b> A prompt that works perfectly on a cloud model of the GPT-4o / Claude 3.5
+          class often breaks on compact or local models (Qwen, Llama, Gemma), which need a different structure of instructions and examples.</p>
+        <ul>
+          <li>In DSPy, the RAG logic is declared in code.</li>
+          <li>When you switch models, you don't rewrite prompts. You rerun compilation (<code>optimizer.compile(...)</code>) for the new LLM and
+            a few minutes later you have instructions and demos adapted to it.</li>
+        </ul>
+        <p><b>3. Contracts and quality measurement.</b></p>
+        <ul>
+          <li><b>Strict output structure.</b> A <code>Signature</code> makes it easy to require citations, a confidence score, or a refusal when
+            the context is insufficient: <code>context, question -&gt; reasoning, citations, answer</code>.</li>
+          <li><b>Tied to a metric.</b> Instead of a subjective "it got better", you write a metric function (fact-checking against the context,
+            exact match, LLM-as-a-judge) and compile the RAG pipeline for exactly that metric.</li>
+        </ul>
+
+        <h3><span class="sub">6.4</span>Live: compile a three-step RAG pipeline</h3>
+        <p>Each step has three prompt variants (an instruction plus few-shot demos). The program's structure and signatures stay fixed. Only the
+          final metric is visible: the share of questions the whole chain gets right. You start with prompts tuned by hand on the cloud model.
+          Switch the model to the local 8B one and watch the score. Then compile. Change the metric and compile again: a different synthesis
+          prompt wins.</p>
+      </div>
+      <div class="fig" data-fig="dspy-rag"></div>
+      <p class="fig-caption">The numbers are illustrative but not random: each step's quality is set by hand per model, and the pipeline score is their product, because an error at any step spoils the answer. All 27 combinations are tried exhaustively; real MIPROv2 searches a much larger space of instructions and demos with Bayesian optimization.</p>
+
+      <div class="prose">
+        <h3><span class="sub">6.5</span>What to take away</h3>
         <p>Demos matter more than wording. Picking them by measurement beats picking them by intuition. And the score you optimised is
           optimistic by construction. Keep a test set the optimizer never sees, and the larger the search, the larger the dev set you need.</p>
       </div>

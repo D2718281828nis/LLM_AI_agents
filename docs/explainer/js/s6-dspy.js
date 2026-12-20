@@ -156,3 +156,125 @@ figure('dspy', host => {
   }
   compile(false);
 });
+
+/* §6.4 — DSPy for multi-step RAG: one end-to-end metric, three prompts, two models.
+   Per-step success rates are illustrative, hand-set numbers; the pipeline score is their product,
+   because the chain answers correctly only if every step does. The optimizer sees only that product. */
+const RAG_MODELS = [['cloud', 'Cloud LLM (GPT-4o / Claude 3.5 class)'], ['local', 'Local 8B (Qwen / Llama / Gemma)']];
+const RAG_METRICS = [['faith', 'Faithfulness to the context'], ['em', 'Exact match with the reference']];
+const RAG_STEPS = [
+  { name: 'Query rewriting', attr: 'rewrite', code: 'dspy.Predict("question -> sub_queries: list[str]")', variants: [
+    { label: 'Long, detailed instruction', q: { cloud: 0.93, local: 0.62 } },
+    { label: 'Short instruction + 2 demos', q: { cloud: 0.9, local: 0.86 } },
+    { label: 'Short instruction, no demos', q: { cloud: 0.88, local: 0.74 } }] },
+  { name: 'Reranking', attr: 'rerank', code: 'dspy.Predict("question, passage -> is_relevant: bool")', variants: [
+    { label: 'Detailed relevance rubric', q: { cloud: 0.94, local: 0.7 } },
+    { label: 'One-line criterion + 3 demos', q: { cloud: 0.89, local: 0.87 } },
+    { label: 'One-line criterion, no demos', q: { cloud: 0.85, local: 0.76 } }] },
+  { name: 'Synthesis', attr: 'answer', code: 'dspy.ChainOfThought("context, question -> reasoning, citations, answer")', variants: [
+    { label: 'Answer as briefly as possible', q: { cloud: { faith: 0.8, em: 0.92 }, local: { faith: 0.62, em: 0.8 } } },
+    { label: 'Cite a chunk for every claim', q: { cloud: { faith: 0.95, em: 0.86 }, local: { faith: 0.74, em: 0.7 } } },
+    { label: 'Cite every claim, refuse if not in context + demos', q: { cloud: { faith: 0.93, em: 0.84 }, local: { faith: 0.88, em: 0.78 } } }] },
+];
+const HAND_WRITTEN = [0, 0, 1]; // what a person ends up with after tuning by hand on the cloud model
+const RAG_COMBOS = RAG_STEPS.reduce((acc, s) => acc.flatMap(c => s.variants.map((_, i) => [...c, i])), [[]]);
+
+figure('dspy-rag', host => {
+  let pick = HAND_WRITTEN.slice(), trials = [], compiledFor = null, running = false;
+  const stepQ = (s, v, model, metric) => { const q = RAG_STEPS[s].variants[v].q[model]; return typeof q === 'number' ? q : q[metric]; };
+  const score = (combo, model = M.get(), metric = X.get()) => combo.reduce((p, v, s) => p * stepQ(s, v, model, metric), 1);
+
+  const M = select({ label: 'Model', options: RAG_MODELS, value: 'cloud', onChange: changed });
+  const X = select({ label: 'Metric', options: RAG_METRICS, value: 'faith', onChange: changed });
+  const compileBtn = button('optimizer.compile()', compile, 'primary');
+  const resetBtn = button('Back to hand-written prompts', () => { pick = HAND_WRITTEN.slice(); compiledFor = null; trials = []; draw(); });
+
+  const cards = RAG_STEPS.map((s, si) => {
+    const sel = el('select', { class: 'txt', style: 'width:100%', 'aria-label': s.name });
+    s.variants.forEach((v, vi) => sel.append(el('option', { value: vi, text: v.label })));
+    sel.addEventListener('change', () => { pick[si] = +sel.value; compiledFor = null; draw(); });
+    const badge = el('span');
+    const card = el('div', { class: 'panel' }, el('h4', { text: `${si + 1} · ${s.name}` }), sel, el('div', { style: 'margin-top:6px' }, badge));
+    return { card, sel, badge };
+  });
+  const sNow = stat('End-to-end score, current prompts'), sBest = stat('Best found by the optimizer');
+  const msg = el('div', { style: 'font-size:14px;color:var(--ink-2);margin-top:8px' });
+  const chart = el('div'), code = el('pre', { style: 'font-size:12px;margin:0;overflow-x:auto' });
+
+  host.append(
+    el('div', { class: 'fig-title', text: 'Live: compile a 3-step RAG pipeline against one final metric' }),
+    el('div', { class: 'controls' }, M, X, el('div', { class: 'btn-row' }, compileBtn, resetBtn)),
+    el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px' }, cards.map(c => c.card)),
+    el('div', { class: 'stats' }, sNow, sBest),
+    msg,
+    el('div', { class: 'cols', style: 'margin-top:12px' }, chart,
+      el('div', {}, el('div', { class: 'kicker', text: 'The program: fixed. Only instructions and demos are compiled' }), code)),
+  );
+
+  function changed() {
+    if (compiledFor) compiledFor = 'stale';
+    trials = [];
+    draw();
+  }
+
+  async function compile() {
+    if (running) return;
+    running = true; compileBtn.disabled = resetBtn.disabled = true;
+    trials = [];
+    for (const combo of mulberry32(7).shuffle(RAG_COMBOS)) {
+      trials.push({ combo, dev: score(combo) });
+      draw(); await sleep(55);
+    }
+    pick = trials.reduce((a, b) => (b.dev > a.dev ? b : a)).combo.slice();
+    compiledFor = M.get() + '/' + X.get();
+    running = false; compileBtn.disabled = resetBtn.disabled = false;
+    draw();
+  }
+
+  function draw() {
+    const fresh = compiledFor === M.get() + '/' + X.get();
+    cards.forEach((c, si) => {
+      c.sel.value = pick[si];
+      c.sel.disabled = running;
+      c.badge.className = 'badge ' + (fresh ? 'info' : compiledFor === 'stale' ? 'warn' : 'muted');
+      c.badge.textContent = fresh ? 'chosen by the optimizer' : compiledFor === 'stale' ? 'compiled for another setup' : 'written by hand';
+    });
+    const now = score(pick), best = Math.max(...RAG_COMBOS.map(c => score(c)));
+    sNow.set(pct(now));
+    sBest.set(trials.length && !running ? pct(best) : '—');
+    msg.textContent = running ? 'Running every combination on the dev set: only the final score is measured.'
+      : fresh ? 'The optimizer kept the combination with the best final score for this model and metric. Switch the model or the metric and compile again.'
+      : compiledFor === 'stale' ? 'The model or the metric changed, so these prompts are now just text tuned for something else. Compile again.'
+      : 'Only the final score is visible. Which of the three prompts is the weak link? Change one at a time, or let the optimizer search.';
+
+    const W = 470, H = 210, pl = 40, pb = 24, n = RAG_COMBOS.length;
+    const x = lin(0, n - 1, pl + 6, W - 10), y = lin(0, 1, H - pb, 22);
+    const svg = svgRoot(W, H, 'End-to-end dev score per candidate pipeline');
+    axisLeft(svg, y, [0, 0.25, 0.5, 0.75, 1], pl, W - 10, v => pct(v));
+    svg.append(sv('text', { x: 0, y: 8, class: 't-muted', text: 'end-to-end dev score per candidate · line = best so far' }));
+    svg.append(sv('text', { x: W - 10, y: H - 4, 'text-anchor': 'end', class: 't-muted', text: `candidate (of ${n}) →` }));
+    const hw = score(HAND_WRITTEN);
+    svg.append(sv('line', { x1: pl, x2: W - 10, y1: y(hw), y2: y(hw), style: 'stroke:var(--s2);stroke-dasharray:4 3' }));
+    svg.append(sv('text', { x: pl + 4, y: y(hw) - 4, style: 'fill:var(--ink-2)', text: `hand-written ${pct(hw)}` }));
+    let run = -1, d = '';
+    trials.forEach((t, i) => {
+      run = Math.max(run, t.dev);
+      d += `${i ? 'L' : 'M'}${x(i)},${y(run)}`;
+      const c = sv('circle', { cx: x(i), cy: y(t.dev), r: 4, style: 'fill:var(--axis);stroke:var(--surface);stroke-width:1.5' });
+      Tip.bind(c, () => `candidate ${i + 1}<br>dev ${pct(t.dev)}<br>` + t.combo.map((v, s) => esc(RAG_STEPS[s].variants[v].label)).join('<br>'));
+      svg.append(c);
+    });
+    if (trials.length) svg.append(sv('path', { d, style: 'fill:none;stroke:var(--s1);stroke-width:2' }));
+    if (!trials.length) svg.append(sv('text', { x: (pl + W) / 2, y: H / 2, 'text-anchor': 'middle', class: 't-muted', text: 'press optimizer.compile()' }));
+    chart.replaceChildren(svg);
+
+    const metricFn = X.get() === 'faith' ? 'faithfulness)  # claims backed by citations' : 'exact_match)  # answer == reference';
+    code.textContent =
+      'class RAG(dspy.Module):\n' +
+      RAG_STEPS.map(s => `    ${s.attr.padEnd(7)} = ${s.code}`).join('\n') +
+      `\n\ndspy.configure(lm=${M.get() === 'cloud' ? '"openai/gpt-4o"' : '"ollama/qwen2.5:7b"'})` +
+      `\noptimizer = dspy.MIPROv2(metric=${metricFn}` +
+      '\nrag = optimizer.compile(RAG(), trainset=dev)';
+  }
+  draw();
+});
