@@ -235,6 +235,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initLessonCards();
     initThemeToggle();
     initModal();
+    agentRender();
     animateOnScroll();
     loadThemePreference();
 });
@@ -1193,6 +1194,103 @@ function animateMultiAgent() {
     setTimeout(() => {
         state.multiagentAnimating = false;
     }, 1000);
+}
+
+// ============================================
+// What Is an AI Agent: loop explorer
+// ============================================
+const agentLoopState = { step: 0, timer: null };
+
+// `parts` are the data-agent-part values highlighted at each step; `memory` is how many entries are stored by then.
+const agentMemoryEntries = [
+    tr('goal: which city is warmer?', 'цель: где теплее?'),
+    tr('Paris: 18 °C', 'Париж: 18 °C'),
+    tr('Rome: 24 °C', 'Рим: 24 °C')
+];
+const agentLoopSteps = [
+    { parts: ['user'], memory: 0,
+        title: tr('The user sets a goal', 'Пользователь ставит цель'),
+        text: tr('The goal says what to achieve, not how. Press Play or Next step to follow the agent.', 'Цель говорит, чего достичь, но не как. Нажмите «Запуск» или «Следующий шаг», чтобы проследить работу агента.') },
+    { parts: ['goal', 'observe'], memory: 1,
+        title: tr('Observe: read the goal', 'Наблюдение: прочитать цель'),
+        text: tr('The question becomes text in the context and is stored in memory.', 'Вопрос становится текстом в контексте и сохраняется в памяти.') },
+    { parts: ['observe-plan', 'plan', 'memory', 'memory-link'], memory: 1,
+        title: tr('Plan: two forecasts are needed', 'Планирование: нужны два прогноза'),
+        text: tr('The LLM breaks the goal into steps and decides to start with Paris. No developer scripted this order.', 'LLM разбивает цель на шаги и решает начать с Парижа. Этот порядок не задан разработчиком.') },
+    { parts: ['plan-act', 'act', 'act-env', 'env'], memory: 1,
+        title: tr('Act: get_forecast("Paris")', 'Действие: get_forecast("Париж")'),
+        text: tr('The LLM only writes the tool call. The harness runs the call against the weather API.', 'LLM только пишет вызов инструмента. Выполняет его обвязка (harness), обращаясь к API погоды.') },
+    { parts: ['env', 'env-observe', 'observe'], memory: 2,
+        title: tr('Observe: Paris, 18 °C', 'Наблюдение: Париж, 18 °C'),
+        text: tr('The tool result comes back as a new observation and is added to memory.', 'Результат инструмента возвращается как новое наблюдение и попадает в память.') },
+    { parts: ['observe-plan', 'plan', 'memory', 'memory-link'], memory: 2,
+        title: tr('Plan: Rome is still missing', 'Планирование: не хватает Рима'),
+        text: tr('The LLM compares memory with the goal, sees a gap, and chooses another loop.', 'LLM сверяет память с целью, видит пробел и выбирает ещё один виток цикла.') },
+    { parts: ['plan-act', 'act', 'act-env', 'env'], memory: 2,
+        title: tr('Act: get_forecast("Rome")', 'Действие: get_forecast("Рим")'),
+        text: tr('Same tool, new argument, chosen from what the agent has learned so far.', 'Тот же инструмент, но новый аргумент: он выбран по тому, что агент уже узнал.') },
+    { parts: ['env', 'env-observe', 'observe'], memory: 3,
+        title: tr('Observe: Rome, 24 °C', 'Наблюдение: Рим, 24 °C'),
+        text: tr('Memory now holds both forecasts.', 'Теперь в памяти есть оба прогноза.') },
+    { parts: ['observe-plan', 'plan', 'memory', 'memory-link'], memory: 3,
+        title: tr('Plan: the goal can be met', 'Планирование: цель достижима'),
+        text: tr('Nothing is missing, so the LLM decides to stop. Choosing when to stop is part of its autonomy.', 'Все данные есть, и LLM решает остановиться. Выбор момента остановки — часть автономности.') },
+    { parts: ['plan', 'answer', 'user'], memory: 3,
+        title: tr('Answer: Rome, by 6 °C', 'Ответ: в Риме, на 6 °C'),
+        text: tr('The loop ran twice because the task needed it. A different question would take a different route.', 'Цикл прошёл дважды, потому что этого требовала задача. Другой вопрос потребовал бы другого маршрута.') }
+];
+
+function agentRender() {
+    const current = agentLoopSteps[agentLoopState.step];
+    document.querySelectorAll('[data-agent-part]').forEach(node => {
+        node.classList.toggle('is-active', current.parts.includes(node.dataset.agentPart));
+    });
+    const entries = current.memory ? agentMemoryEntries.slice(0, current.memory) : [tr('Empty', 'Пусто')];
+    document.getElementById('agentMemoryLog').replaceChildren(...entries.map(entry => {
+        const item = document.createElement('li');
+        item.textContent = entry;
+        return item;
+    }));
+    document.getElementById('agentStepCounter').textContent = `${agentLoopState.step + 1} / ${agentLoopSteps.length}`;
+    document.getElementById('agentStepTitle').textContent = current.title;
+    document.getElementById('agentStepDescription').textContent = current.text;
+}
+
+function agentStop() {
+    clearInterval(agentLoopState.timer);
+    agentLoopState.timer = null;
+    const finished = agentLoopState.step === agentLoopSteps.length - 1;
+    document.getElementById('agentPlayButton').textContent = finished
+        ? tr('Play again', 'Запустить снова')
+        : tr('Play', 'Запуск');
+}
+
+function agentAdvance() {
+    if (agentLoopState.step < agentLoopSteps.length - 1) agentLoopState.step += 1;
+    agentRender();
+    if (agentLoopState.step === agentLoopSteps.length - 1) agentStop();
+}
+
+function agentNextStep() {
+    agentStop();
+    agentAdvance();
+}
+
+function agentPlay() {
+    if (agentLoopState.timer) {
+        agentStop();
+        return;
+    }
+    if (agentLoopState.step === agentLoopSteps.length - 1) agentLoopState.step = 0;
+    agentLoopState.timer = setInterval(agentAdvance, 2600);
+    document.getElementById('agentPlayButton').textContent = tr('Pause', 'Пауза');
+    agentAdvance();
+}
+
+function agentReset() {
+    agentLoopState.step = 0;
+    agentStop();
+    agentRender();
 }
 
 // ============================================

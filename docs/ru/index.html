@@ -41,6 +41,7 @@
     <nav class="main-nav">
         <div class="container">
             <a href="#hero" class="nav-link active">Главная</a>
+            <a href="#agent" class="nav-link">ИИ-агент</a>
             <a href="#lessons" class="nav-link">Уроки</a>
             <a href="#orbit" class="nav-link">Циклическая LLM</a>
             <a href="#concepts" class="nav-link">Ключевые концепции</a>
@@ -109,6 +110,131 @@
                     </div>
                 </div>
             </div>
+        </div>
+    </section>
+
+    <!-- What Is an AI Agent Section -->
+    <section id="agent" class="agent-section">
+        <div class="container">
+            <h2 class="section-title">
+                <span class="section-icon">&#9678;</span>
+                Что такое ИИ-агент?
+            </h2>
+            <p class="section-description">ИИ-агент — это LLM, которая идёт к цели в цикле: наблюдает, выбирает следующий шаг, действует через инструменты и повторяет это, пока цель не достигнута.</p>
+
+            <div class="orbit-explain-grid agent-levels">
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">LLM</div>
+                    <h3>Предсказывает текст</h3>
+                    <p>На вопрос «Где завтра будет теплее, в Париже или в Риме?» она может ответить только по обучающим данным. Свежего прогноза у неё нет, между вызовами она ничего не помнит.</p>
+                    <p class="agent-decider">Кто выбирает следующий шаг? <strong>Никто: шаг всего один.</strong></p>
+                </article>
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">Расширенная LLM</div>
+                    <h3>Получает инструменты, память и поиск</h3>
+                    <p>Ваш код запрашивает оба прогноза и добавляет их в промпт. Ответ опирается на данные, но маршрут задан заранее.</p>
+                    <p class="agent-decider">Кто выбирает следующий шаг? <strong>Разработчик.</strong></p>
+                </article>
+                <article class="orbit-explain-card agent-level-main">
+                    <div class="orbit-card-kicker">LLM-агент</div>
+                    <h3>Сам выбирает маршрут</h3>
+                    <p>Он понимает, что нужны два прогноза, запрашивает их, проверяет, чего ещё не хватает, и останавливается, когда может ответить.</p>
+                    <p class="agent-decider">Кто выбирает следующий шаг? <strong>LLM.</strong></p>
+                </article>
+            </div>
+
+            <article class="orbit-explain-card agent-harness">
+                <div class="orbit-card-kicker">Обвязка агента (harness)</div>
+                <h3>Harness — это всё, что окружает модель</h3>
+                <div class="orbit-mini-flow" role="img" aria-label="LLM плюс harness равно агент">
+                    <span class="orbit-mini-node">LLM</span>
+                    <span class="orbit-mini-arrow">+</span>
+                    <span class="orbit-mini-node orbit-shared-weight">Harness</span>
+                    <span class="orbit-mini-arrow">=</span>
+                    <span class="orbit-mini-node">Агент</span>
+                </div>
+                <p>LLM лишь генерирует токены и ничего не помнит между вызовами. Harness (обвязка) — это программа, которая собирает для неё промпты, выполняет запрошенные инструменты, хранит сессию и следит за ограничениями.</p>
+                <p><strong>Почему это важно:</strong> та же LLM в другой обвязке ведёт себя как другой агент.</p>
+            </article>
+
+            <div class="orbit-explorer">
+                <div class="orbit-explorer-header">
+                    <div>
+                        <div class="orbit-card-kicker">Интерактивный цикл агента</div>
+                        <h3>«Где завтра будет теплее, в Париже или в Риме?»</h3>
+                    </div>
+                    <span class="orbit-simulation-label">Пример по сценарию</span>
+                </div>
+                <div class="orbit-controls">
+                    <div class="orbit-control-buttons">
+                        <button class="btn btn-primary" id="agentPlayButton" onclick="agentPlay()">Запуск</button>
+                        <button class="btn btn-secondary" onclick="agentNextStep()">Следующий шаг</button>
+                        <button class="btn btn-secondary" onclick="agentReset()">Сброс</button>
+                    </div>
+                    <span class="agent-step-counter" id="agentStepCounter">1 / 10</span>
+                </div>
+                <div class="orbit-canvas">
+                    <svg class="orbit-diagram agent-diagram" viewBox="0 0 1000 400" role="img" aria-labelledby="agentDiagramTitle agentDiagramDescription">
+                        <title id="agentDiagramTitle">Цикл ИИ-агента</title>
+                        <desc id="agentDiagramDescription">Цель пользователя поступает агенту. Агент наблюдает, планирует с опорой на память и действует на среду через инструменты. Результат возвращается как новое наблюдение. Когда цель достигнута, агент отвечает пользователю.</desc>
+                        <defs>
+                            <marker id="agentArrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="agent-arrow"></path></marker>
+                            <marker id="agentArrowActive" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="18" markerHeight="18" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="agent-arrow-active"></path></marker>
+                        </defs>
+                        <rect x="280" y="14" width="700" height="256" rx="20" class="agent-boundary"></rect>
+                        <text x="300" y="40" class="orbit-svg-kicker agent-boundary-label">ИИ-АГЕНТ</text>
+
+                        <path data-agent-part="goal" class="orbit-flow-path" d="M210 195 H308"></path>
+                        <path data-agent-part="observe-plan" class="orbit-flow-path" d="M470 195 H528"></path>
+                        <path data-agent-part="memory-link" class="orbit-flow-path agent-two-way" d="M640 150 V104"></path>
+                        <path data-agent-part="plan-act" class="orbit-flow-path" d="M730 195 H788"></path>
+                        <path data-agent-part="act-env" class="orbit-flow-path" d="M870 240 V308"></path>
+                        <path data-agent-part="env-observe" class="orbit-flow-path" d="M390 310 V242"></path>
+                        <path data-agent-part="answer" class="orbit-flow-path" d="M565 150 V126 H125 V148"></path>
+
+                        <g data-agent-part="user" class="orbit-svg-node"><rect x="40" y="150" width="170" height="90" rx="16"></rect>
+                            <text x="125" y="190" class="orbit-svg-title">Пользователь</text><text x="125" y="213" class="orbit-svg-subtitle">ставит цель, ждёт ответ</text></g>
+                        <g data-agent-part="observe" class="orbit-svg-node"><rect x="310" y="150" width="160" height="90" rx="16"></rect>
+                            <text x="390" y="190" class="orbit-svg-title">Наблюдение</text><text x="390" y="213" class="orbit-svg-subtitle">читает новые данные</text></g>
+                        <g data-agent-part="plan" class="orbit-svg-node"><rect x="530" y="150" width="200" height="90" rx="16"></rect>
+                            <text x="630" y="190" class="orbit-svg-title">Планирование</text><text x="630" y="213" class="orbit-svg-subtitle">LLM выбирает шаг</text></g>
+                        <g data-agent-part="act" class="orbit-svg-node"><rect x="790" y="150" width="160" height="90" rx="16"></rect>
+                            <text x="870" y="190" class="orbit-svg-title">Действие</text><text x="870" y="213" class="orbit-svg-subtitle">вызов инструмента</text></g>
+                        <g data-agent-part="memory" class="orbit-svg-node"><rect x="530" y="30" width="220" height="72" rx="16"></rect>
+                            <text x="640" y="62" class="orbit-svg-title">Память</text><text x="640" y="84" class="orbit-svg-subtitle">цель, шаги, результаты</text></g>
+                        <g data-agent-part="env" class="orbit-svg-node"><rect x="310" y="310" width="640" height="66" rx="16"></rect>
+                            <text x="630" y="339" class="orbit-svg-title">Среда</text><text x="630" y="360" class="orbit-svg-subtitle">API, веб, файлы, базы данных</text></g>
+                    </svg>
+                </div>
+                <div class="agent-memory-log">
+                    <span class="orbit-card-kicker">Память</span>
+                    <ol id="agentMemoryLog"><li>Пусто</li></ol>
+                </div>
+                <div class="orbit-step-narration" aria-live="polite">
+                    <strong id="agentStepTitle">Пользователь ставит цель</strong>
+                    <p id="agentStepDescription">Цель говорит, чего достичь, но не как. Нажмите «Запуск» или «Следующий шаг», чтобы проследить работу агента.</p>
+                </div>
+            </div>
+
+            <div class="orbit-resource-links agent-visual-link">
+                <a href="agent-visual.html" class="btn btn-primary">Открыть полную схему: LLM + обвязка &rarr;</a>
+            </div>
+
+            <div class="agent-table-wrap">
+                <table class="agent-table">
+                    <caption>Что делает каждая часть</caption>
+                    <thead><tr><th scope="col">Часть</th><th scope="col">Функция</th><th scope="col">Что будет без неё</th><th scope="col">Урок</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">Наблюдение</th><td>Превращает ввод пользователя и результаты инструментов в текст, понятный LLM</td><td>Агент не видит, к чему привело его действие</td><td>10</td></tr>
+                        <tr><th scope="row">Память</th><td>Краткосрочная: контекстное окно. Долгосрочная: внешнее хранилище с поиском</td><td>Каждый шаг начинается с нуля</td><td>5, 8</td></tr>
+                        <tr><th scope="row">Планирование</th><td>Разбивает цель на шаги, выбирает следующий и меняет план по обратной связи</td><td>Возможен только жёсткий сценарий</td><td>10</td></tr>
+                        <tr><th scope="row">Действие</th><td>Вызывает инструменты, чтобы получить данные или что-то изменить</td><td>Модель может только писать текст</td><td>3A, 4</td></tr>
+                        <tr><th scope="row">Мультиагентность</th><td>Делит работу между специалистами, когда у одного агента слишком много инструментов или контекста</td><td>Один агент должен справляться со всем</td><td>6</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="agent-source">Автономность — это шкала: чем больше решает LLM, тем «агентнее» система. По материалам <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-llm-agents" target="_blank" rel="noopener" hreflang="en">A Visual Guide to LLM Agents</a> и <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-agent-harnesses" target="_blank" rel="noopener" hreflang="en">A Visual Guide to Agent Harnesses</a> Маартена Гротендорста; пример с погодой наш.</p>
         </div>
     </section>
 

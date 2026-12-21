@@ -254,7 +254,7 @@ body {
 .main-nav .container {
     display: flex;
     justify-content: center;
-    gap: 2rem;
+    gap: 0.5rem 1rem;
     flex-wrap: wrap;
 }
 
@@ -1138,6 +1138,87 @@ body {
 .animate-slide-in {
     animation: slideIn var(--transition-normal) ease-out;
 }
+
+/* ============================================
+   What Is an AI Agent (reuses the orbit explorer styles)
+   ============================================ */
+.agent-section {
+    padding: 4rem 0;
+    background: linear-gradient(180deg, transparent, var(--section-wash-soft), transparent);
+}
+
+.agent-levels { margin-bottom: 1.5rem; }
+.agent-levels .orbit-explain-card { display: flex; flex-direction: column; }
+.agent-levels .agent-level-main { border-color: var(--accent-color); }
+.orbit-explain-card .agent-decider {
+    border-top: 1px solid var(--border-color);
+    margin-top: auto;
+    padding-top: 0.75rem;
+}
+.agent-levels .orbit-explain-card h3 + p { margin-bottom: 1rem; }
+.agent-decider strong { color: var(--text-primary); }
+
+.agent-harness { margin-bottom: 1.5rem; }
+.agent-visual-link { margin: 0 0 1.5rem; }
+.agent-harness p + p { margin-top: 0.5rem; }
+.agent-harness strong { color: var(--text-primary); }
+
+.agent-step-counter {
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+}
+
+.agent-boundary { fill: none; stroke: var(--border-light); stroke-dasharray: 5 6; stroke-width: 1.5; }
+.agent-diagram .agent-boundary-label { text-anchor: start; }
+.agent-diagram .orbit-flow-path { marker-end: url(#agentArrow); }
+.agent-diagram .agent-two-way { marker-start: url(#agentArrow); }
+.agent-diagram .orbit-flow-path.is-active { marker-end: url(#agentArrowActive); }
+.agent-diagram .agent-two-way.is-active { marker-start: url(#agentArrowActive); }
+.agent-arrow { fill: var(--border-light); }
+.agent-arrow-active { fill: var(--accent-color); }
+
+.agent-memory-log { margin: 1rem 0; min-height: 4.5rem; }
+.agent-memory-log ol { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; }
+.agent-memory-log li {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 0.45rem;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    padding: 0.35rem 0.65rem;
+}
+
+.agent-table-wrap {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 1rem;
+    overflow-x: auto;
+}
+.agent-table { border-collapse: collapse; min-width: 640px; width: 100%; }
+.agent-table caption { font-size: 1.2rem; font-weight: 600; padding: 1.25rem 1.25rem 0.5rem; text-align: left; }
+.agent-table th,
+.agent-table td {
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.94rem;
+    padding: 0.8rem 1.25rem;
+    text-align: left;
+    vertical-align: top;
+}
+.agent-table td { color: var(--text-secondary); }
+.agent-table thead th { color: var(--text-secondary); font-size: 0.82rem; }
+.agent-table td:last-child { white-space: nowrap; }
+.agent-table tbody tr:last-child > * { border-bottom: 0; }
+
+.agent-source {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    margin: 1.25rem auto 0;
+    max-width: 760px;
+    text-align: center;
+}
+.agent-source a { color: var(--primary-lighter); }
 
 /* ============================================
    Looped LLM / OrbitLM Explorer

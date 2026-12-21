@@ -43,6 +43,7 @@
     <nav class="main-nav">
         <div class="container">
             <a href="#hero" class="nav-link active">Home</a>
+            <a href="#agent" class="nav-link">What Is an Agent?</a>
             <a href="#lessons" class="nav-link">Lessons</a>
             <a href="#orbit" class="nav-link">Looped LLM</a>
             <a href="#concepts" class="nav-link">Key Concepts</a>
@@ -112,6 +113,131 @@
                     </div>
                 </div>
             </div>
+        </div>
+    </section>
+
+    <!-- What Is an AI Agent Section -->
+    <section id="agent" class="agent-section">
+        <div class="container">
+            <h2 class="section-title">
+                <span class="section-icon">&#9678;</span>
+                What Is an AI Agent?
+            </h2>
+            <p class="section-description">An AI agent is an LLM that works toward a goal in a loop: it observes, decides the next step, acts through tools, and repeats until the goal is met.</p>
+
+            <div class="orbit-explain-grid agent-levels">
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">LLM</div>
+                    <h3>Predicts text</h3>
+                    <p>Asked &ldquo;Will Paris or Rome be warmer tomorrow?&rdquo;, it can only answer from training data. It has no live forecast and keeps nothing between calls.</p>
+                    <p class="agent-decider">Who picks the next step? <strong>Nobody: there is one step.</strong></p>
+                </article>
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">Augmented LLM</div>
+                    <h3>Gets tools, memory and retrieval</h3>
+                    <p>Your code fetches both forecasts and puts them in the prompt. The answer is now grounded, but the route is fixed in advance.</p>
+                    <p class="agent-decider">Who picks the next step? <strong>The developer.</strong></p>
+                </article>
+                <article class="orbit-explain-card agent-level-main">
+                    <div class="orbit-card-kicker">LLM agent</div>
+                    <h3>Chooses its own route</h3>
+                    <p>It works out that it needs two forecasts, requests them, checks what is still missing, and stops when it can answer.</p>
+                    <p class="agent-decider">Who picks the next step? <strong>The LLM.</strong></p>
+                </article>
+            </div>
+
+            <article class="orbit-explain-card agent-harness">
+                <div class="orbit-card-kicker">Agent harness</div>
+                <h3>The harness is everything around the model</h3>
+                <div class="orbit-mini-flow" role="img" aria-label="LLM plus harness equals agent">
+                    <span class="orbit-mini-node">LLM</span>
+                    <span class="orbit-mini-arrow">+</span>
+                    <span class="orbit-mini-node orbit-shared-weight">Harness</span>
+                    <span class="orbit-mini-arrow">=</span>
+                    <span class="orbit-mini-node">Agent</span>
+                </div>
+                <p>The LLM only produces tokens and remembers nothing between calls. The harness is the software that builds its prompts, runs the tools it asks for, stores the session, and enforces guardrails.</p>
+                <p><strong>Why it matters:</strong> the same LLM in a different harness behaves like a different agent.</p>
+            </article>
+
+            <div class="orbit-explorer">
+                <div class="orbit-explorer-header">
+                    <div>
+                        <div class="orbit-card-kicker">Interactive agent loop</div>
+                        <h3>&ldquo;Will Paris or Rome be warmer tomorrow?&rdquo;</h3>
+                    </div>
+                    <span class="orbit-simulation-label">Scripted example</span>
+                </div>
+                <div class="orbit-controls">
+                    <div class="orbit-control-buttons">
+                        <button class="btn btn-primary" id="agentPlayButton" onclick="agentPlay()">Play</button>
+                        <button class="btn btn-secondary" onclick="agentNextStep()">Next step</button>
+                        <button class="btn btn-secondary" onclick="agentReset()">Reset</button>
+                    </div>
+                    <span class="agent-step-counter" id="agentStepCounter">1 / 10</span>
+                </div>
+                <div class="orbit-canvas">
+                    <svg class="orbit-diagram agent-diagram" viewBox="0 0 1000 400" role="img" aria-labelledby="agentDiagramTitle agentDiagramDescription">
+                        <title id="agentDiagramTitle">AI agent loop</title>
+                        <desc id="agentDiagramDescription">A user goal enters the agent. The agent observes, plans using memory, and acts on the environment through tools. The result returns as a new observation. When the goal is met, the agent answers the user.</desc>
+                        <defs>
+                            <marker id="agentArrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="agent-arrow"></path></marker>
+                            <marker id="agentArrowActive" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="18" markerHeight="18" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="agent-arrow-active"></path></marker>
+                        </defs>
+                        <rect x="280" y="14" width="700" height="256" rx="20" class="agent-boundary"></rect>
+                        <text x="300" y="40" class="orbit-svg-kicker agent-boundary-label">AI AGENT</text>
+
+                        <path data-agent-part="goal" class="orbit-flow-path" d="M210 195 H308"></path>
+                        <path data-agent-part="observe-plan" class="orbit-flow-path" d="M470 195 H528"></path>
+                        <path data-agent-part="memory-link" class="orbit-flow-path agent-two-way" d="M640 150 V104"></path>
+                        <path data-agent-part="plan-act" class="orbit-flow-path" d="M730 195 H788"></path>
+                        <path data-agent-part="act-env" class="orbit-flow-path" d="M870 240 V308"></path>
+                        <path data-agent-part="env-observe" class="orbit-flow-path" d="M390 310 V242"></path>
+                        <path data-agent-part="answer" class="orbit-flow-path" d="M565 150 V126 H125 V148"></path>
+
+                        <g data-agent-part="user" class="orbit-svg-node"><rect x="40" y="150" width="170" height="90" rx="16"></rect>
+                            <text x="125" y="190" class="orbit-svg-title">User</text><text x="125" y="213" class="orbit-svg-subtitle">goal in, answer out</text></g>
+                        <g data-agent-part="observe" class="orbit-svg-node"><rect x="310" y="150" width="160" height="90" rx="16"></rect>
+                            <text x="390" y="190" class="orbit-svg-title">Observe</text><text x="390" y="213" class="orbit-svg-subtitle">read new input</text></g>
+                        <g data-agent-part="plan" class="orbit-svg-node"><rect x="530" y="150" width="200" height="90" rx="16"></rect>
+                            <text x="630" y="190" class="orbit-svg-title">Plan</text><text x="630" y="213" class="orbit-svg-subtitle">LLM picks next step</text></g>
+                        <g data-agent-part="act" class="orbit-svg-node"><rect x="790" y="150" width="160" height="90" rx="16"></rect>
+                            <text x="870" y="190" class="orbit-svg-title">Act</text><text x="870" y="213" class="orbit-svg-subtitle">call a tool</text></g>
+                        <g data-agent-part="memory" class="orbit-svg-node"><rect x="530" y="30" width="220" height="72" rx="16"></rect>
+                            <text x="640" y="62" class="orbit-svg-title">Memory</text><text x="640" y="84" class="orbit-svg-subtitle">goal, steps, results</text></g>
+                        <g data-agent-part="env" class="orbit-svg-node"><rect x="310" y="310" width="640" height="66" rx="16"></rect>
+                            <text x="630" y="339" class="orbit-svg-title">Environment</text><text x="630" y="360" class="orbit-svg-subtitle">APIs, web, files, databases</text></g>
+                    </svg>
+                </div>
+                <div class="agent-memory-log">
+                    <span class="orbit-card-kicker">Memory</span>
+                    <ol id="agentMemoryLog"><li>Empty</li></ol>
+                </div>
+                <div class="orbit-step-narration" aria-live="polite">
+                    <strong id="agentStepTitle">The user sets a goal</strong>
+                    <p id="agentStepDescription">The goal says what to achieve, not how. Press Play or Next step to follow the agent.</p>
+                </div>
+            </div>
+
+            <div class="orbit-resource-links agent-visual-link">
+                <a href="agent-visual.html" class="btn btn-primary">Open the full visual: LLM + harness &rarr;</a>
+            </div>
+
+            <div class="agent-table-wrap">
+                <table class="agent-table">
+                    <caption>What each part does</caption>
+                    <thead><tr><th scope="col">Part</th><th scope="col">Function</th><th scope="col">Without it</th><th scope="col">Lesson</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">Observe</th><td>Turns user input and tool results into text the LLM can read</td><td>The agent cannot see what its action did</td><td>10</td></tr>
+                        <tr><th scope="row">Memory</th><td>Short-term: the context window. Long-term: an external store, searched when needed</td><td>Every step starts from zero</td><td>5, 8</td></tr>
+                        <tr><th scope="row">Plan</th><td>Breaks the goal into steps, picks the next one, and revises after feedback</td><td>Only a fixed script is possible</td><td>10</td></tr>
+                        <tr><th scope="row">Act</th><td>Calls tools to fetch data or change something</td><td>The model can only produce text</td><td>3A, 4</td></tr>
+                        <tr><th scope="row">Multi-agent</th><td>Splits work between specialists when one agent has too many tools or too much context</td><td>One agent must handle everything</td><td>6</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="agent-source">Autonomy is a scale: the more the LLM decides, the more agentic the system. Based on <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-llm-agents" target="_blank" rel="noopener">A Visual Guide to LLM Agents</a> and <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-agent-harnesses" target="_blank" rel="noopener">A Visual Guide to Agent Harnesses</a> by Maarten Grootendorst; the weather example is ours.</p>
         </div>
     </section>
 
