@@ -44,6 +44,7 @@
         <div class="container">
             <a href="#hero" class="nav-link active">Home</a>
             <a href="#agent" class="nav-link">What Is an Agent?</a>
+            <a href="#vllm" class="nav-link">vLLM</a>
             <a href="#lessons" class="nav-link">Lessons</a>
             <a href="#orbit" class="nav-link">Looped LLM</a>
             <a href="#concepts" class="nav-link">Key Concepts</a>
@@ -238,6 +239,147 @@
             </div>
 
             <p class="agent-source">Autonomy is a scale: the more the LLM decides, the more agentic the system. Based on <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-llm-agents" target="_blank" rel="noopener">A Visual Guide to LLM Agents</a> and <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-agent-harnesses" target="_blank" rel="noopener">A Visual Guide to Agent Harnesses</a> by Maarten Grootendorst; the weather example is ours.</p>
+        </div>
+    </section>
+
+    <!-- vLLM Section -->
+    <section id="vllm" class="vllm-section">
+        <div class="container">
+            <h2 class="section-title">
+                <span class="section-icon">&#9881;</span>
+                vLLM: The Engine Behind the LLM
+            </h2>
+            <p class="section-description">vLLM is an open-source library for fast LLM inference and serving. It runs open-weight models such as Llama, Qwen, Mistral and Gemma on your own GPUs and exposes an OpenAI-compatible API, so the agents in these lessons can use it by changing one URL.</p>
+
+            <div class="orbit-facts" aria-label="vLLM facts">
+                <div><strong>2023</strong><span>started at UC Berkeley, now a PyTorch Foundation project</span></div>
+                <div><strong>PagedAttention</strong><span>its core idea, published at SOSP 2023</span></div>
+                <div><strong>2&ndash;4&times;</strong><span>throughput of earlier serving systems at the same latency, in the paper</span></div>
+                <div><strong>/v1</strong><span>OpenAI-compatible server: <code>vllm serve</code></span></div>
+            </div>
+
+            <article class="orbit-explain-card agent-harness vllm-where">
+                <div class="orbit-card-kicker">Where vLLM sits</div>
+                <h3>Not an agent framework: the engine under the LLM box</h3>
+                <div class="orbit-mini-flow" role="img" aria-label="Agent harness sends requests through the OpenAI API to vLLM, which runs the model on the GPU">
+                    <span class="orbit-mini-node">Agent harness</span>
+                    <span class="orbit-mini-arrow">&rarr;</span>
+                    <span class="orbit-mini-node">OpenAI API</span>
+                    <span class="orbit-mini-arrow">&rarr;</span>
+                    <span class="orbit-mini-node orbit-shared-weight">vLLM</span>
+                    <span class="orbit-mini-arrow">&rarr;</span>
+                    <span class="orbit-mini-node">GPU</span>
+                </div>
+                <p>vLLM does not plan, call tools or keep memory: LangChain, LangGraph, DSPy or your own harness still does that. vLLM turns prompts into tokens as fast and as cheaply as the GPU allows.</p>
+                <p><strong>Why agents need it:</strong> an agent is a heavy client. A TAO loop resends the whole conversation at every step, a multi-agent system sends many requests at once, and an evaluation scores thousands of answers. The limit is the <strong>KV cache</strong>, the GPU memory where the model keeps attention keys and values for every token it has seen.</p>
+            </article>
+
+            <div class="orbit-explain-grid vllm-ideas">
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">1 &middot; PagedAttention</div>
+                    <h3>KV cache in pages</h3>
+                    <p>Older servers reserve one contiguous block per request, sized for the longest possible answer, and most of it stays empty. vLLM splits the KV cache into small blocks and hands them out on demand, like virtual memory pages in an operating system. The paper reports 60&ndash;80% of KV memory wasted in earlier systems and under 4% in vLLM.</p>
+                </article>
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">2 &middot; Continuous batching</div>
+                    <h3>Requests join and leave every step</h3>
+                    <p>Static batching waits for the slowest request before it starts new ones. vLLM schedules at every token step: a finished request leaves at once and a waiting one takes its place, so the GPU stays busy.</p>
+                </article>
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">3 &middot; Prefix caching</div>
+                    <h3>Compute a shared prefix once</h3>
+                    <p>Blocks are identified by their tokens, so a request that starts the same way as an earlier one reuses its KV cache. In agents a lot is shared: the system prompt, tool schemas, a judging rubric, and the conversation so far.</p>
+                </article>
+            </div>
+
+            <div class="orbit-explorer vllm-explorer">
+                <div class="orbit-explorer-header">
+                    <div>
+                        <div class="orbit-card-kicker">Interactive KV-cache simulator</div>
+                        <h3>Serve a workload from the lessons</h3>
+                    </div>
+                    <span class="orbit-simulation-label">Simplified simulation</span>
+                </div>
+
+                <div class="vllm-pickers">
+                    <div class="vllm-picker" role="group" aria-label="Workload">
+                        <span class="vllm-picker-label">Workload</span>
+                        <button type="button" class="vllm-toggle" data-vllm-workload="agent" aria-pressed="true" onclick="vllmSetWorkload('agent')">Agent loop</button>
+                        <button type="button" class="vllm-toggle" data-vllm-workload="multi" aria-pressed="false" onclick="vllmSetWorkload('multi')">Multi-agent</button>
+                        <button type="button" class="vllm-toggle" data-vllm-workload="score" aria-pressed="false" onclick="vllmSetWorkload('score')">Batch scoring</button>
+                    </div>
+                    <div class="vllm-picker" role="group" aria-label="Server">
+                        <span class="vllm-picker-label">Server</span>
+                        <button type="button" class="vllm-toggle" data-vllm-mode="naive" aria-pressed="true" onclick="vllmSetMode('naive')">Naive server</button>
+                        <button type="button" class="vllm-toggle" data-vllm-mode="paged" aria-pressed="false" onclick="vllmSetMode('paged')">vLLM</button>
+                    </div>
+                </div>
+                <p class="vllm-intro"><span class="vllm-lesson" id="vllmLesson">Lessons 3, 4, 10</span> <span id="vllmIntro"></span></p>
+
+                <div class="orbit-controls">
+                    <div class="orbit-control-buttons">
+                        <button class="btn btn-primary" id="vllmPlayButton" onclick="vllmPlay()">Play</button>
+                        <button class="btn btn-secondary" onclick="vllmNextStep()">Next step</button>
+                        <button class="btn btn-secondary" onclick="vllmReset()">Reset</button>
+                    </div>
+                    <span class="agent-step-counter" id="vllmStepCounter">Step 0</span>
+                </div>
+
+                <div class="vllm-board">
+                    <div class="vllm-memory">
+                        <span class="orbit-card-kicker">GPU KV cache &middot; 48 blocks &times; 16 tokens</span>
+                        <div class="vllm-grid" id="vllmGrid" role="img" aria-label="KV-cache blocks coloured by the request that owns them"></div>
+                        <div class="vllm-membar" aria-hidden="true">
+                            <span class="vllm-membar-used" id="vllmMemUsed"></span><span class="vllm-membar-reserved" id="vllmMemReserved"></span><span class="vllm-membar-cached" id="vllmMemCached"></span>
+                        </div>
+                        <p class="vllm-memtext" id="vllmMemText"></p>
+                        <ul class="vllm-legend">
+                            <li><span class="vllm-cell vllm-prompt" style="--hue: 200"></span>prompt</li>
+                            <li><span class="vllm-cell vllm-output" style="--hue: 200"></span>generated</li>
+                            <li><span class="vllm-cell vllm-shared"></span>shared prefix</li>
+                            <li><span class="vllm-cell vllm-reserved" style="--hue: 200"></span>reserved, empty</li>
+                            <li><span class="vllm-cell vllm-cached" style="--hue: 200"></span>cached, reusable</li>
+                        </ul>
+                    </div>
+                    <div class="vllm-queue">
+                        <span class="orbit-card-kicker">Requests</span>
+                        <ol class="vllm-requests" id="vllmRequests"></ol>
+                    </div>
+                </div>
+
+                <div class="orbit-step-narration" aria-live="polite">
+                    <strong id="vllmStepTitle"></strong>
+                    <p id="vllmStepDescription"></p>
+                </div>
+
+                <div class="vllm-compare" id="vllmCompareWrap" hidden>
+                    <table class="agent-table">
+                        <caption>Same workload, both servers</caption>
+                        <thead><tr><th scope="col">Metric</th><th scope="col">Naive server</th><th scope="col">vLLM</th></tr></thead>
+                        <tbody id="vllmCompare"></tbody>
+                    </table>
+                </div>
+
+                <div class="vllm-code">
+                    <span class="orbit-card-kicker">Use it in the lesson</span>
+                    <pre><code id="vllmCode"></code></pre>
+                </div>
+            </div>
+
+            <div class="agent-table-wrap">
+                <table class="agent-table">
+                    <caption>Which engine when</caption>
+                    <thead><tr><th scope="col">Engine</th><th scope="col">Best for</th><th scope="col">Trade-off</th><th scope="col">Lesson</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">Hosted API (OpenAI, Mistral)</th><td>Strongest models, no GPU to run</td><td>Pay per token; data leaves your machine</td><td>most lessons</td></tr>
+                        <tr><th scope="row">llama.cpp / Ollama</th><td>A laptop or CPU, one user, quantized GGUF models</td><td>Slow with many concurrent requests</td><td>2</td></tr>
+                        <tr><th scope="row">Transformers <code>generate()</code></th><td>Research: inspecting or changing a model</td><td>No paged KV cache or continuous batching</td><td>2A</td></tr>
+                        <tr><th scope="row">vLLM</th><td>Your own GPUs, many requests, agents and batch evaluation</td><td>Needs a GPU and setup</td><td>this section</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="agent-source">The simulator uses toy sizes to show the mechanisms; real gains depend on the model, GPU and traffic. Sources: <a href="https://arxiv.org/abs/2309.06180" target="_blank" rel="noopener">Efficient Memory Management for Large Language Model Serving with PagedAttention</a> (Kwon et al., SOSP 2023) and the <a href="https://docs.vllm.ai/" target="_blank" rel="noopener">vLLM documentation</a>.</p>
         </div>
     </section>
 

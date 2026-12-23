@@ -42,6 +42,7 @@
         <div class="container">
             <a href="#hero" class="nav-link active">Главная</a>
             <a href="#agent" class="nav-link">ИИ-агент</a>
+            <a href="#vllm" class="nav-link">vLLM</a>
             <a href="#lessons" class="nav-link">Уроки</a>
             <a href="#orbit" class="nav-link">Циклическая LLM</a>
             <a href="#concepts" class="nav-link">Ключевые концепции</a>
@@ -235,6 +236,147 @@
             </div>
 
             <p class="agent-source">Автономность — это шкала: чем больше решает LLM, тем «агентнее» система. По материалам <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-llm-agents" target="_blank" rel="noopener" hreflang="en">A Visual Guide to LLM Agents</a> и <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-agent-harnesses" target="_blank" rel="noopener" hreflang="en">A Visual Guide to Agent Harnesses</a> Маартена Гротендорста; пример с погодой наш.</p>
+        </div>
+    </section>
+
+    <!-- vLLM Section -->
+    <section id="vllm" class="vllm-section">
+        <div class="container">
+            <h2 class="section-title">
+                <span class="section-icon">&#9881;</span>
+                vLLM: движок, который обслуживает LLM
+            </h2>
+            <p class="section-description">vLLM — библиотека с открытым кодом для быстрого инференса и обслуживания (serving) LLM. Она запускает модели с открытыми весами — Llama, Qwen, Mistral, Gemma — на ваших GPU и даёт OpenAI-совместимый API, поэтому агенты из уроков переходят на неё заменой одного URL.</p>
+
+            <div class="orbit-facts" aria-label="Факты о vLLM">
+                <div><strong>2023</strong><span>создана в UC Berkeley, теперь проект PyTorch Foundation</span></div>
+                <div><strong>PagedAttention</strong><span>ключевая идея, статья на SOSP 2023</span></div>
+                <div><strong>2&ndash;4&times;</strong><span>пропускная способность выше прежних систем при той же задержке (по статье)</span></div>
+                <div><strong>/v1</strong><span>OpenAI-совместимый сервер: <code>vllm serve</code></span></div>
+            </div>
+
+            <article class="orbit-explain-card agent-harness vllm-where">
+                <div class="orbit-card-kicker">Место vLLM</div>
+                <h3>Не фреймворк для агентов, а движок внутри блока «LLM»</h3>
+                <div class="orbit-mini-flow" role="img" aria-label="Обвязка агента отправляет запросы через OpenAI API в vLLM, который запускает модель на GPU">
+                    <span class="orbit-mini-node">Обвязка агента</span>
+                    <span class="orbit-mini-arrow">&rarr;</span>
+                    <span class="orbit-mini-node">OpenAI API</span>
+                    <span class="orbit-mini-arrow">&rarr;</span>
+                    <span class="orbit-mini-node orbit-shared-weight">vLLM</span>
+                    <span class="orbit-mini-arrow">&rarr;</span>
+                    <span class="orbit-mini-node">GPU</span>
+                </div>
+                <p>vLLM не планирует, не вызывает инструменты и не хранит память: это по-прежнему делают LangChain, LangGraph, DSPy или ваша обвязка (harness). vLLM превращает промпты в токены так быстро и дёшево, как позволяет GPU.</p>
+                <p><strong>Зачем она агентам:</strong> агент — тяжёлый клиент. Цикл TAO заново отправляет весь диалог на каждом шаге, мультиагентная система шлёт много запросов сразу, а оценка прогоняет тысячи ответов. Узкое место — <strong>KV-кеш</strong>: память GPU, где модель хранит ключи и значения внимания для каждого увиденного токена.</p>
+            </article>
+
+            <div class="orbit-explain-grid vllm-ideas">
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">1 &middot; PagedAttention</div>
+                    <h3>KV-кеш страницами</h3>
+                    <p>Прежние серверы резервируют каждому запросу непрерывный участок под самый длинный возможный ответ, и большая часть его пустует. vLLM делит KV-кеш на небольшие блоки и выдаёт их по мере надобности, как страницы виртуальной памяти в операционной системе. По данным статьи, прежние системы теряли 60&ndash;80% памяти KV-кеша, vLLM — меньше 4%.</p>
+                </article>
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">2 &middot; Непрерывный батчинг</div>
+                    <h3>Запросы входят и выходят на каждом шаге</h3>
+                    <p>Статический батчинг ждёт самый медленный запрос, прежде чем взять новые. vLLM планирует работу на каждом шаге генерации: завершённый запрос сразу уходит, ожидающий занимает его место, и GPU не простаивает.</p>
+                </article>
+                <article class="orbit-explain-card">
+                    <div class="orbit-card-kicker">3 &middot; Кеш префиксов</div>
+                    <h3>Общий префикс считается один раз</h3>
+                    <p>Блоки опознаются по их токенам, поэтому запрос, который начинается так же, как предыдущий, переиспользует его KV-кеш. У агентов общего много: системный промпт, схемы инструментов, рубрика оценки и весь диалог до текущего шага.</p>
+                </article>
+            </div>
+
+            <div class="orbit-explorer vllm-explorer">
+                <div class="orbit-explorer-header">
+                    <div>
+                        <div class="orbit-card-kicker">Интерактивный симулятор KV-кеша</div>
+                        <h3>Обслужите нагрузку из уроков</h3>
+                    </div>
+                    <span class="orbit-simulation-label">Упрощённая симуляция</span>
+                </div>
+
+                <div class="vllm-pickers">
+                    <div class="vllm-picker" role="group" aria-label="Нагрузка">
+                        <span class="vllm-picker-label">Нагрузка</span>
+                        <button type="button" class="vllm-toggle" data-vllm-workload="agent" aria-pressed="true" onclick="vllmSetWorkload('agent')">Цикл агента</button>
+                        <button type="button" class="vllm-toggle" data-vllm-workload="multi" aria-pressed="false" onclick="vllmSetWorkload('multi')">Мультиагент</button>
+                        <button type="button" class="vllm-toggle" data-vllm-workload="score" aria-pressed="false" onclick="vllmSetWorkload('score')">Пакетная оценка</button>
+                    </div>
+                    <div class="vllm-picker" role="group" aria-label="Сервер">
+                        <span class="vllm-picker-label">Сервер</span>
+                        <button type="button" class="vllm-toggle" data-vllm-mode="naive" aria-pressed="true" onclick="vllmSetMode('naive')">Наивный сервер</button>
+                        <button type="button" class="vllm-toggle" data-vllm-mode="paged" aria-pressed="false" onclick="vllmSetMode('paged')">vLLM</button>
+                    </div>
+                </div>
+                <p class="vllm-intro"><span class="vllm-lesson" id="vllmLesson">Уроки 3, 4, 10</span> <span id="vllmIntro"></span></p>
+
+                <div class="orbit-controls">
+                    <div class="orbit-control-buttons">
+                        <button class="btn btn-primary" id="vllmPlayButton" onclick="vllmPlay()">Запуск</button>
+                        <button class="btn btn-secondary" onclick="vllmNextStep()">Следующий шаг</button>
+                        <button class="btn btn-secondary" onclick="vllmReset()">Сброс</button>
+                    </div>
+                    <span class="agent-step-counter" id="vllmStepCounter">Шаг 0</span>
+                </div>
+
+                <div class="vllm-board">
+                    <div class="vllm-memory">
+                        <span class="orbit-card-kicker">KV-кеш GPU &middot; 48 блоков &times; 16 токенов</span>
+                        <div class="vllm-grid" id="vllmGrid" role="img" aria-label="Блоки KV-кеша, окрашенные по запросу-владельцу"></div>
+                        <div class="vllm-membar" aria-hidden="true">
+                            <span class="vllm-membar-used" id="vllmMemUsed"></span><span class="vllm-membar-reserved" id="vllmMemReserved"></span><span class="vllm-membar-cached" id="vllmMemCached"></span>
+                        </div>
+                        <p class="vllm-memtext" id="vllmMemText"></p>
+                        <ul class="vllm-legend">
+                            <li><span class="vllm-cell vllm-prompt" style="--hue: 200"></span>промпт</li>
+                            <li><span class="vllm-cell vllm-output" style="--hue: 200"></span>сгенерировано</li>
+                            <li><span class="vllm-cell vllm-shared"></span>общий префикс</li>
+                            <li><span class="vllm-cell vllm-reserved" style="--hue: 200"></span>резерв, пусто</li>
+                            <li><span class="vllm-cell vllm-cached" style="--hue: 200"></span>кеш для повтора</li>
+                        </ul>
+                    </div>
+                    <div class="vllm-queue">
+                        <span class="orbit-card-kicker">Запросы</span>
+                        <ol class="vllm-requests" id="vllmRequests"></ol>
+                    </div>
+                </div>
+
+                <div class="orbit-step-narration" aria-live="polite">
+                    <strong id="vllmStepTitle"></strong>
+                    <p id="vllmStepDescription"></p>
+                </div>
+
+                <div class="vllm-compare" id="vllmCompareWrap" hidden>
+                    <table class="agent-table">
+                        <caption>Одна нагрузка, два сервера</caption>
+                        <thead><tr><th scope="col">Метрика</th><th scope="col">Наивный сервер</th><th scope="col">vLLM</th></tr></thead>
+                        <tbody id="vllmCompare"></tbody>
+                    </table>
+                </div>
+
+                <div class="vllm-code">
+                    <span class="orbit-card-kicker">Как подключить в уроке</span>
+                    <pre><code id="vllmCode"></code></pre>
+                </div>
+            </div>
+
+            <div class="agent-table-wrap">
+                <table class="agent-table">
+                    <caption>Какой движок когда</caption>
+                    <thead><tr><th scope="col">Движок</th><th scope="col">Лучше всего для</th><th scope="col">Цена</th><th scope="col">Урок</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">Облачный API (OpenAI, Mistral)</th><td>Самые сильные модели, без своего GPU</td><td>Оплата за токены; данные уходят с вашей машины</td><td>большинство уроков</td></tr>
+                        <tr><th scope="row">llama.cpp / Ollama</th><td>Ноутбук или CPU, один пользователь, квантованные GGUF-модели</td><td>Медленно при многих одновременных запросах</td><td>2</td></tr>
+                        <tr><th scope="row">Transformers <code>generate()</code></th><td>Исследования: изучить или изменить модель</td><td>Нет страничного KV-кеша и непрерывного батчинга</td><td>2A</td></tr>
+                        <tr><th scope="row">vLLM</th><td>Свои GPU, много запросов, агенты и пакетная оценка</td><td>Нужны GPU и настройка</td><td>этот раздел</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="agent-source">Симулятор использует игрушечные размеры, чтобы показать механизмы; реальный выигрыш зависит от модели, GPU и нагрузки. Источники: <a href="https://arxiv.org/abs/2309.06180" target="_blank" rel="noopener" hreflang="en">Efficient Memory Management for Large Language Model Serving with PagedAttention</a> (Kwon et al., SOSP 2023) и <a href="https://docs.vllm.ai/" target="_blank" rel="noopener" hreflang="en">документация vLLM</a>.</p>
         </div>
     </section>
 

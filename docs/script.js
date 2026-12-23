@@ -236,6 +236,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initThemeToggle();
     initModal();
     agentRender();
+    if (document.getElementById('vllmGrid')) vllmRender();
     animateOnScroll();
     loadThemePreference();
 });
@@ -1639,4 +1640,509 @@ if (typeof module !== 'undefined' && module.exports) {
         runHyDEDemo,
         runTAODemo
     };
+}
+
+// ============================================
+// vLLM: KV-cache serving simulator
+// ============================================
+// Toy model, not a benchmark. Sizes are in KV blocks (1 block = 16 tokens).
+// One tick = one engine step: every decoding request emits one block of tokens,
+// every prefilling request processes up to VLLM_PREFILL_RATE prompt blocks.
+const VLLM_BLOCKS = 48;
+const VLLM_BLOCK_TOKENS = 16;
+const VLLM_PREFILL_RATE = 4;
+
+// `prefix`: cache entries whose blocks this prompt starts with (longest valid one is reused).
+// `share`: entry published once the prompt is prefilled (e.g. the common system prompt).
+// `after` + `delay`: the request is sent only after those requests finish (a tool call runs in between).
+function vllmAgentRequest(user, call, arrive) {
+    const prompts = [7, 10, 13];
+    const outs = [1, 1, 3];
+    const id = `${user}${call}`;
+    const prev = `${user}${call - 1}`;
+    return {
+        id,
+        label: tr(`User ${user} · call ${call}`, `Польз. ${user} · вызов ${call}`),
+        arrive,
+        after: call > 1 ? [prev] : [],
+        delay: 1,
+        prompt: prompts[call - 1],
+        out: outs[call - 1],
+        prefix: call > 1 ? [{ key: prev, blocks: prompts[call - 2] + outs[call - 2] }, { key: 'sys', blocks: 6 }] : [{ key: 'sys', blocks: 6 }],
+        share: { key: 'sys', blocks: 6 }
+    };
+}
+
+const vllmWorkloads = {
+    agent: {
+        requests: [
+            vllmAgentRequest('A', 1, 0), vllmAgentRequest('A', 2, 0), vllmAgentRequest('A', 3, 0),
+            vllmAgentRequest('B', 1, 1), vllmAgentRequest('B', 2, 0), vllmAgentRequest('B', 3, 0),
+            vllmAgentRequest('C', 1, 3), vllmAgentRequest('C', 2, 0), vllmAgentRequest('C', 3, 0)
+        ]
+    },
+    multi: {
+        requests: [
+            { id: 'K', label: tr('Coordinator: plan', 'Координатор: план'), arrive: 0, after: [], delay: 0, prompt: 8, out: 2, prefix: [{ key: 'sys', blocks: 6 }], share: { key: 'sys', blocks: 6 } },
+            ...[['W1', tr('Researcher', 'Исследователь'), 3], ['W2', tr('Critic', 'Критик'), 6], ['W3', tr('Fact-checker', 'Фактчекер'), 2], ['W4', tr('Editor', 'Редактор'), 5]]
+                .map(([id, label, out]) => ({ id, label, arrive: 0, after: ['K'], delay: 0, prompt: 10, out, prefix: [{ key: 'K', blocks: 10 }, { key: 'sys', blocks: 6 }], share: { key: 'sys', blocks: 6 } })),
+            { id: 'F', label: tr('Coordinator: verdict', 'Координатор: вердикт'), arrive: 0, after: ['W1', 'W2', 'W3', 'W4'], delay: 0, prompt: 14, out: 2, prefix: [{ key: 'K', blocks: 10 }, { key: 'sys', blocks: 6 }], share: { key: 'sys', blocks: 6 } }
+        ]
+    },
+    score: {
+        requests: [3, 2, 4, 3, 2, 4, 3, 2, 3, 4].map((answer, i) => ({
+            id: `S${i + 1}`,
+            label: tr(`Score answer ${i + 1}`, `Оценка ответа ${i + 1}`),
+            // The first request warms the cache; the other nine follow one step later.
+            arrive: i === 0 ? 0 : 2, after: [], delay: 0,
+            prompt: 4 + answer, out: 1,
+            prefix: [{ key: 'rubric', blocks: 4 }], share: { key: 'rubric', blocks: 4 }
+        }))
+    }
+};
+// The naive server reserves room for max_tokens up front, whatever the model ends up writing.
+const VLLM_MAX_OUT = 8;
+// vLLM places pages wherever there is room: a fixed shuffled order makes that visible.
+const vllmPageOrder = Array.from({ length: VLLM_BLOCKS }, (_, i) => (i * 29 + 7) % VLLM_BLOCKS);
+
+function vllmSimulate(workloadKey, paged) {
+    const specs = vllmWorkloads[workloadKey].requests;
+    const reqs = specs.map((spec, index) => ({ ...spec, index, state: 'queued', cells: [], prefilled: 0, reused: 0, gen: 0, doneAt: null }));
+    const byId = Object.fromEntries(reqs.map(r => [r.id, r]));
+    // cell: { owner, kind: 'prompt'|'output'|'reserved', ref, entries:Set, used }
+    const cells = Array.from({ length: VLLM_BLOCKS }, () => null);
+    const cache = new Map(); // key -> array of cell indices
+    const frames = [];
+    const stats = { computed: 0, reused: 0, peak: 0, wasteSum: 0, wasteTicks: 0, preempted: 0 };
+    let batchOpen = false; // naive static batching: a batch runs until all its members finish
+
+    const entryValid = key => cache.has(key) && cache.get(key).every(c => cells[c] && cells[c].entries.has(key));
+    const freeCells = () => vllmPageOrder.filter(c => !cells[c]);
+    const evictable = () => cells.map((cell, c) => ({ cell, c })).filter(x => x.cell && x.cell.ref === 0).sort((a, b) => a.cell.used - b.cell.used);
+
+    function release(c) {
+        const cell = cells[c];
+        cell.ref -= 1;
+        if (cell.ref <= 0) {
+            cell.ref = 0;
+            if (!paged || ![...cell.entries].some(entryValid)) cells[c] = null;
+        }
+    }
+
+    function takeCells(n, t, events) {
+        let free = freeCells();
+        if (free.length < n && paged) {
+            for (const { c } of evictable()) {
+                if (free.length >= n) break;
+                cells[c].entries.forEach(key => cache.delete(key));
+                cells[c] = null;
+                free = freeCells();
+                events.evicted = true;
+            }
+        }
+        return free.length >= n ? free.slice(0, n) : null;
+    }
+
+    function contiguous(n) {
+        for (let start = 0; start + n <= VLLM_BLOCKS; start++) {
+            let ok = true;
+            for (let c = start; c < start + n; c++) if (cells[c]) { ok = false; break; }
+            if (ok) return Array.from({ length: n }, (_, i) => start + i);
+        }
+        return null;
+    }
+
+    function snapshot(t, events) {
+        let used = 0, reserved = 0, cached = 0;
+        const view = cells.map(cell => {
+            if (!cell) return { s: 'free' };
+            if (cell.kind === 'reserved') { reserved++; return { s: 'reserved', o: cell.owner }; }
+            if (cell.ref === 0) { cached++; return { s: 'cached', o: cell.owner }; }
+            used++;
+            return { s: cell.ref > 1 ? 'shared' : cell.kind, o: cell.owner };
+        });
+        frames.push({
+            t, cells: view, events,
+            reqs: reqs.map(r => ({ state: r.state, prefilled: r.prefilled, reused: r.reused, gen: r.gen })),
+            mem: { used, reserved, cached, free: VLLM_BLOCKS - used - reserved - cached },
+            stats: { ...stats }
+        });
+    }
+
+    snapshot(0, []);
+    for (let t = 0; t < 200; t++) {
+        const events = [];
+        const ready = r => r.state === 'queued' && t >= r.arrive && r.after.every(id => byId[id].state === 'done' && t >= byId[id].doneAt + r.delay);
+        const running = () => reqs.filter(r => r.state === 'prefill' || r.state === 'decode' || r.state === 'finished');
+
+        // 1. Scheduling
+        if (paged) {
+            for (const r of reqs.filter(ready)) {
+                const hit = r.prefix.find(p => entryValid(p.key) && cache.get(p.key).length >= p.blocks);
+                const reusedCells = hit ? cache.get(hit.key).slice(0, hit.blocks) : [];
+                reusedCells.forEach(c => { cells[c].ref += 1; cells[c].used = t; });
+                const fresh = takeCells(r.prompt - reusedCells.length, t, events);
+                if (!fresh) { reusedCells.forEach(release); break; }
+                fresh.forEach(c => { cells[c] = { owner: r.index, kind: 'prompt', ref: 1, entries: new Set(), used: t }; });
+                r.cells = [...reusedCells, ...fresh];
+                r.reused = reusedCells.length;
+                r.prefilled = r.reused;
+                r.state = 'prefill';
+                stats.reused += r.reused;
+                events.push({ type: running().length > 1 ? 'join' : 'admit', req: r.index, reused: r.reused });
+            }
+        } else if (!batchOpen) {
+            for (const r of reqs.filter(ready)) {
+                const span = contiguous(r.prompt + VLLM_MAX_OUT);
+                if (!span) { events.push({ type: 'nofit', req: r.index }); break; }
+                span.forEach((c, i) => { cells[c] = { owner: r.index, kind: i < r.prompt ? 'prompt' : 'reserved', ref: 1, entries: new Set(), used: t }; });
+                r.cells = span;
+                r.state = 'prefill';
+                events.push({ type: 'admit', req: r.index, reused: 0 });
+            }
+            if (running().length) batchOpen = true;
+        } else if (reqs.some(ready)) {
+            events.push({ type: 'blocked', req: reqs.find(ready).index });
+        }
+
+        // 2. One engine step for every running request
+        for (const r of reqs.filter(x => x.state === 'prefill' || x.state === 'decode')) {
+            if (r.state === 'prefill') {
+                const step = Math.min(VLLM_PREFILL_RATE, r.prompt - r.prefilled);
+                r.prefilled += step;
+                stats.computed += step;
+                if (r.prefilled === r.prompt) {
+                    r.state = 'decode';
+                    if (paged && !entryValid(r.share.key)) {
+                        const shareCells = r.cells.slice(0, r.share.blocks);
+                        cache.set(r.share.key, shareCells);
+                        shareCells.forEach(c => cells[c].entries.add(r.share.key));
+                    }
+                }
+                continue;
+            }
+            if (paged) {
+                const cell = takeCells(1, t, events);
+                if (!cell) {
+                    // Out of pages: vLLM preempts the request and recomputes it later.
+                    r.cells.forEach(release);
+                    Object.assign(r, { state: 'queued', cells: [], prefilled: 0, gen: 0, arrive: t + 1 });
+                    stats.preempted += 1;
+                    events.push({ type: 'preempt', req: r.index });
+                    continue;
+                }
+                cells[cell[0]] = { owner: r.index, kind: 'output', ref: 1, entries: new Set(), used: t };
+                r.cells.push(cell[0]);
+            } else {
+                cells[r.cells[r.prompt + r.gen]].kind = 'output';
+            }
+            r.gen += 1;
+            if (r.gen === r.out) {
+                r.doneAt = t;
+                if (paged) {
+                    r.state = 'done';
+                    cache.set(r.id, [...r.cells]);
+                    r.cells.forEach(c => { cells[c].entries.add(r.id); cells[c].used = t; });
+                    r.cells.forEach(release);
+                    events.push({ type: 'done', req: r.index });
+                } else {
+                    r.state = 'finished';
+                    events.push({ type: 'idle', req: r.index });
+                }
+            }
+        }
+
+        // 3. Static batching frees memory only when the whole batch is finished
+        if (!paged && batchOpen && running().every(r => r.state === 'finished')) {
+            running().forEach(r => { r.state = 'done'; r.cells.forEach(c => { cells[c] = null; }); });
+            batchOpen = false;
+            events.push({ type: 'batchdone' });
+        }
+
+        const active = reqs.filter(r => r.state === 'prefill' || r.state === 'decode').length;
+        stats.peak = Math.max(stats.peak, active);
+        const allocated = cells.filter(c => c && c.ref > 0).length;
+        if (allocated) {
+            const idle = cells.filter(c => c && c.ref > 0 && (c.kind === 'reserved' || reqs[c.owner].state === 'finished')).length;
+            stats.wasteSum += idle / allocated;
+            stats.wasteTicks += 1;
+        }
+        snapshot(t + 1, events);
+        if (reqs.every(r => r.state === 'done')) break;
+    }
+    return frames;
+}
+
+const vllmWorkloadInfo = {
+    agent: {
+        lesson: tr('Lessons 3, 4, 10', 'Уроки 3, 4, 10'),
+        intro: tr('Three users run the same tool-using agent. Every loop step resends the system prompt, the tool schemas and the growing history.',
+            'Три пользователя запускают одного и того же агента с инструментами. Каждый шаг цикла заново отправляет системный промпт, схемы инструментов и растущую историю.'),
+        code: `# ${tr('Terminal: OpenAI-compatible server with tool calling', 'Терминал: OpenAI-совместимый сервер с вызовом инструментов')}
+vllm serve Qwen/Qwen2.5-7B-Instruct \\
+    --enable-auto-tool-choice --tool-call-parser hermes
+
+# ${tr('Lessons 3, 4, 10: only the client changes', 'Уроки 3, 4, 10: меняется только клиент')}
+from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(
+    base_url="http://localhost:8000/v1",
+    api_key="EMPTY",
+    model="Qwen/Qwen2.5-7B-Instruct",
+)
+agent_llm = llm.bind_tools([get_forecast])
+# ${tr('Each step resends the whole history: prefix caching reuses it', 'Каждый шаг заново отправляет всю историю: кеш префиксов её переиспользует')}`
+    },
+    multi: {
+        lesson: tr('Lesson 6', 'Урок 6'),
+        intro: tr('A coordinator writes a plan, four specialists work on it in parallel, and the coordinator gives the verdict.',
+            'Координатор пишет план, четыре специалиста параллельно работают над ним, затем координатор выносит вердикт.'),
+        code: `import asyncio
+from openai import AsyncOpenAI
+
+client = AsyncOpenAI(base_url="http://localhost:8000/v1", api_key="EMPTY")
+MODEL = "Qwen/Qwen2.5-7B-Instruct"
+
+async def ask(role, plan):
+    r = await client.chat.completions.create(model=MODEL, messages=[
+        {"role": "system", "content": SYSTEM},  # ${tr('same prefix for every agent', 'общий префикс для всех агентов')}
+        {"role": "user", "content": f"{plan}\\n{role}:"}])
+    return r.choices[0].message.content
+
+# ${tr('Lesson 6: send the specialists at once; vLLM batches them on one GPU', 'Урок 6: специалисты отправляются разом, vLLM объединяет их в батч на одном GPU')}
+answers = await asyncio.gather(*(ask(role, plan) for role in ROLES))`
+    },
+    score: {
+        lesson: tr('Lesson 7', 'Урок 7'),
+        intro: tr('An LLM judge scores ten answers with one rubric. Each score is short, but a naive server reserves room for max_tokens anyway.',
+            'LLM-судья оценивает десять ответов по одной рубрике. Каждая оценка короткая, но наивный сервер всё равно резервирует место под max_tokens.'),
+        code: `# ${tr('No server needed: offline batch inference in Python', 'Сервер не нужен: офлайн-инференс батчем прямо в Python')}
+from vllm import LLM, SamplingParams
+
+llm = LLM(model="Qwen/Qwen2.5-7B-Instruct")
+params = SamplingParams(temperature=0, max_tokens=16)
+
+# ${tr('Lesson 7: one rubric, many answers, one call', 'Урок 7: одна рубрика, много ответов, один вызов')}
+prompts = [f"{RUBRIC}\\nAnswer: {a}\\nScore 1-5:" for a in answers]
+outputs = llm.generate(prompts, params)
+scores = [o.outputs[0].text.strip() for o in outputs]`
+    }
+};
+
+const vllmState = { workload: 'agent', paged: false, step: 0, timer: null, runs: {} };
+
+function vllmRuns(workload) {
+    if (!vllmState.runs[workload]) {
+        vllmState.runs[workload] = { naive: vllmSimulate(workload, false), paged: vllmSimulate(workload, true) };
+    }
+    return vllmState.runs[workload];
+}
+
+function vllmFrames() {
+    const runs = vllmRuns(vllmState.workload);
+    return vllmState.paged ? runs.paged : runs.naive;
+}
+
+function vllmTokens(blocks) {
+    return (blocks * VLLM_BLOCK_TOKENS).toLocaleString(isRussian ? 'ru-RU' : 'en-US');
+}
+
+function vllmNarrate(frame, isLast) {
+    const reqs = vllmWorkloads[vllmState.workload].requests;
+    const name = event => reqs[event.req].label;
+    if (frame.t === 0) {
+        return [tr('Empty GPU memory', 'Пустая память GPU'),
+            vllmState.paged
+                ? tr('48 KV-cache blocks of 16 tokens each. vLLM hands them out page by page, only when a request needs them.', '48 блоков KV-кеша по 16 токенов. vLLM выдаёт их постранично и только тогда, когда запросу они нужны.')
+                : tr('48 KV-cache blocks of 16 tokens each. A naive server gives every request one contiguous range sized for prompt + max_tokens.', '48 блоков KV-кеша по 16 токенов. Наивный сервер выдаёт каждому запросу непрерывный диапазон под промпт + max_tokens.')];
+    }
+    if (isLast) {
+        const s = frame.stats;
+        return [tr(`Done in ${frame.t} steps`, `Готово за ${frame.t} шагов`),
+            tr(`Prompt tokens computed: ${vllmTokens(s.computed)}, reused from cache: ${vllmTokens(s.reused)}. Switch the server above and run it again to compare.`,
+                `Вычислено токенов промпта: ${vllmTokens(s.computed)}, взято из кеша: ${vllmTokens(s.reused)}. Переключите сервер выше и запустите снова, чтобы сравнить.`)];
+    }
+    const priority = ['preempt', 'nofit', 'blocked', 'batchdone', 'join', 'admit', 'idle', 'done'];
+    const event = [...frame.events].sort((a, b) => priority.indexOf(a.type) - priority.indexOf(b.type))[0];
+    const req = event && event.req !== undefined ? vllmWorkloads[vllmState.workload].requests[event.req] : null;
+    if (!event) {
+        return [tr(`Step ${frame.t}: decoding`, `Шаг ${frame.t}: генерация`),
+            tr('Every running request generates its next 16 tokens in the same GPU pass.', 'Каждый работающий запрос генерирует следующие 16 токенов за один общий проход GPU.')];
+    }
+    switch (event.type) {
+        case 'admit':
+            return vllmState.paged
+                ? [tr(`${name(event)} starts`, `${name(event)}: старт`), tr(`vLLM allocates ${req.prompt} pages for the prompt only, wherever memory is free. Output pages come later, one at a time.`, `vLLM выделяет ${req.prompt} страниц только под промпт, там, где память свободна. Страницы под ответ добавляются позже, по одной.`)]
+                : [tr(`${name(event)} starts`, `${name(event)}: старт`), tr(`The server reserves ${req.prompt + VLLM_MAX_OUT} contiguous blocks: ${req.prompt} for the prompt and ${VLLM_MAX_OUT} for max_tokens, even if the answer turns out short.`, `Сервер резервирует ${req.prompt + VLLM_MAX_OUT} блоков подряд: ${req.prompt} под промпт и ${VLLM_MAX_OUT} под max_tokens, даже если ответ окажется коротким.`)];
+        case 'join':
+            return event.reused
+                ? [tr(`Prefix cache hit: ${name(event)}`, `Попадание в кеш префиксов: ${name(event)}`), tr(`${event.reused} of its ${req.prompt} prompt blocks (${vllmTokens(event.reused)} tokens) are already in memory, so only ${req.prompt - event.reused} are computed. It joins the running batch at once.`, `${event.reused} из ${req.prompt} блоков промпта (${vllmTokens(event.reused)} токенов) уже в памяти, поэтому вычисляются только ${req.prompt - event.reused}. Запрос сразу входит в работающий батч.`)]
+                : [tr(`Continuous batching: ${name(event)} joins`, `Непрерывный батчинг: ${name(event)} входит`), tr('A new request enters the running batch at the next step. Nobody waits for the others to finish.', 'Новый запрос входит в работающий батч на следующем шаге. Никто не ждёт, пока закончат остальные.')];
+        case 'blocked':
+            return [tr(`${name(event)} has to wait`, `${name(event)} ждёт`), tr('Static batching: new requests are admitted only when the whole current batch is finished.', 'Статический батчинг: новые запросы принимаются, только когда весь текущий батч завершён.')];
+        case 'nofit':
+            return [tr(`No room for ${name(event)}`, `Нет места для ${name(event)}`), tr('Memory is full of reservations for tokens that may never be generated.', 'Память занята резервом под токены, которые, возможно, так и не будут сгенерированы.')];
+        case 'idle':
+            return [tr(`${name(event)} is finished but still holds memory`, `${name(event)} завершён, но держит память`), tr('Its blocks stay locked until the slowest request in the batch is done.', 'Его блоки заблокированы, пока не закончит самый медленный запрос в батче.')];
+        case 'batchdone':
+            return [tr('Batch finished', 'Батч завершён'), tr('Only now is all of its memory released and the next batch can start.', 'Только теперь вся его память освобождается и может стартовать следующий батч.')];
+        case 'done':
+            return [tr(`${name(event)} is done`, `${name(event)} готов`), tr('Its pages are freed at once. They stay as a dimmed cache, ready for a request with the same prefix, and are evicted only when space is needed.', 'Его страницы сразу освобождаются. Они остаются приглушённым кешем для запроса с тем же префиксом и вытесняются только при нехватке места.')];
+        case 'preempt':
+            return [tr(`${name(event)} is preempted`, `${name(event)} вытеснен`), tr('Out of pages: vLLM pauses the newest request and recomputes it later.', 'Страницы закончились: vLLM приостанавливает самый новый запрос и пересчитает его позже.')];
+        default:
+            return ['', ''];
+    }
+}
+
+function vllmStatus(spec, r) {
+    switch (r.state) {
+        case 'queued': return tr('waiting', 'ожидает');
+        case 'prefill': return tr(`prefill ${r.prefilled}/${spec.prompt}`, `префилл ${r.prefilled}/${spec.prompt}`) + (r.reused ? tr(` · ${r.reused} cached`, ` · ${r.reused} из кеша`) : '');
+        case 'decode': return tr(`decoding ${r.gen}/${spec.out}`, `генерация ${r.gen}/${spec.out}`);
+        case 'finished': return tr('finished, memory held', 'готов, память занята');
+        default: return tr('done', 'готов');
+    }
+}
+
+// Spread request colours evenly; neighbours in the list get far-apart hues.
+function vllmHue(index, count) {
+    const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+    const stride = [4, 3, 5, 7].find(k => gcd(k, count) === 1) || 1;
+    return Math.round(((index * stride) % count) * 360 / count + 10) % 360;
+}
+
+function vllmRender() {
+    const frames = vllmFrames();
+    vllmState.step = Math.min(vllmState.step, frames.length - 1);
+    const frame = frames[vllmState.step];
+    const isLast = vllmState.step === frames.length - 1;
+    const specs = vllmWorkloads[vllmState.workload].requests;
+    const info = vllmWorkloadInfo[vllmState.workload];
+
+    document.querySelectorAll('[data-vllm-workload]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.vllmWorkload === vllmState.workload));
+    });
+    document.querySelectorAll('[data-vllm-mode]').forEach(button => {
+        button.setAttribute('aria-pressed', String((button.dataset.vllmMode === 'paged') === vllmState.paged));
+    });
+
+    const grid = document.getElementById('vllmGrid');
+    if (grid.children.length !== VLLM_BLOCKS) {
+        grid.replaceChildren(...Array.from({ length: VLLM_BLOCKS }, () => document.createElement('span')));
+    }
+    frame.cells.forEach((cell, i) => {
+        const node = grid.children[i];
+        node.className = `vllm-cell vllm-${cell.s}`;
+        node.style.setProperty('--hue', cell.o === undefined ? 0 : vllmHue(cell.o, specs.length));
+        node.textContent = cell.o === undefined || cell.s === 'shared' ? '' : specs[cell.o].id;
+    });
+
+    const mem = frame.mem;
+    const pct = n => `${(100 * n / VLLM_BLOCKS).toFixed(1)}%`;
+    document.getElementById('vllmMemUsed').style.width = pct(mem.used);
+    document.getElementById('vllmMemReserved').style.width = pct(mem.reserved);
+    document.getElementById('vllmMemCached').style.width = pct(mem.cached);
+    document.getElementById('vllmMemText').textContent = tr(
+        `${mem.used} holding tokens · ${mem.reserved} reserved, empty · ${mem.cached} cache · ${mem.free} free`,
+        `${mem.used} с токенами · ${mem.reserved} в резерве, пустые · ${mem.cached} кеш · ${mem.free} свободно`);
+
+    document.getElementById('vllmRequests').replaceChildren(...specs.map((spec, i) => {
+        const r = frame.reqs[i];
+        const row = document.createElement('li');
+        row.className = `vllm-req vllm-req-${r.state}`;
+        row.style.setProperty('--hue', vllmHue(i, specs.length));
+        const chip = document.createElement('span');
+        chip.className = 'vllm-chip';
+        chip.textContent = spec.id;
+        const label = document.createElement('span');
+        label.className = 'vllm-req-label';
+        label.textContent = spec.label;
+        const status = document.createElement('span');
+        status.className = 'vllm-req-status';
+        status.textContent = vllmStatus(spec, r);
+        row.append(chip, label, status);
+        return row;
+    }));
+
+    const [title, text] = vllmNarrate(frame, isLast);
+    document.getElementById('vllmStepTitle').textContent = title;
+    document.getElementById('vllmStepDescription').textContent = text;
+    document.getElementById('vllmStepCounter').textContent = tr(`Step ${frame.t} / ${frames.length - 1}`, `Шаг ${frame.t} / ${frames.length - 1}`);
+    document.getElementById('vllmLesson').textContent = info.lesson;
+    document.getElementById('vllmIntro').textContent = info.intro;
+    document.getElementById('vllmCode').textContent = info.code;
+
+    const runs = vllmRuns(vllmState.workload);
+    const summary = frames => {
+        const last = frames[frames.length - 1];
+        return { steps: last.t, computed: last.stats.computed, peak: last.stats.peak, waste: Math.round(100 * last.stats.wasteSum / Math.max(1, last.stats.wasteTicks)) };
+    };
+    const naive = summary(runs.naive);
+    const paged = summary(runs.paged);
+    const rows = [
+        [tr('Engine steps to finish', 'Шагов до завершения'), naive.steps, paged.steps],
+        [tr('Prompt tokens computed', 'Вычислено токенов промпта'), vllmTokens(naive.computed), vllmTokens(paged.computed)],
+        [tr('Most requests at once', 'Максимум запросов одновременно'), naive.peak, paged.peak],
+        [tr('Allocated memory left idle', 'Выделенной памяти простаивает'), `${naive.waste}%`, `${paged.waste}%`]
+    ];
+    document.getElementById('vllmCompare').replaceChildren(...rows.map(([label, a, b]) => {
+        const row = document.createElement('tr');
+        const th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = label;
+        row.append(th, ...[a, b].map(value => {
+            const td = document.createElement('td');
+            td.textContent = value;
+            return td;
+        }));
+        return row;
+    }));
+    document.getElementById('vllmCompareWrap').hidden = !isLast;
+}
+
+function vllmStop() {
+    clearInterval(vllmState.timer);
+    vllmState.timer = null;
+    const finished = vllmState.step === vllmFrames().length - 1;
+    document.getElementById('vllmPlayButton').textContent = finished ? tr('Play again', 'Запустить снова') : tr('Play', 'Запуск');
+}
+
+function vllmAdvance() {
+    const last = vllmFrames().length - 1;
+    if (vllmState.step < last) vllmState.step += 1;
+    vllmRender();
+    if (vllmState.step === last) vllmStop();
+}
+
+function vllmNextStep() {
+    vllmStop();
+    vllmAdvance();
+}
+
+function vllmPlay() {
+    if (vllmState.timer) {
+        vllmStop();
+        return;
+    }
+    if (vllmState.step === vllmFrames().length - 1) vllmState.step = 0;
+    vllmState.timer = setInterval(vllmAdvance, 1300);
+    document.getElementById('vllmPlayButton').textContent = tr('Pause', 'Пауза');
+    vllmAdvance();
+}
+
+function vllmReset() {
+    vllmState.step = 0;
+    vllmStop();
+    vllmRender();
+}
+
+function vllmSetWorkload(workload) {
+    vllmState.workload = workload;
+    vllmReset();
+}
+
+function vllmSetMode(mode) {
+    vllmState.paged = mode === 'paged';
+    vllmReset();
 }
