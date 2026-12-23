@@ -376,6 +376,12 @@
                 </table>
             </div>
 
+            <article class="orbit-explain-card orbit-agent-distinction vllm-cpu">
+                <div class="orbit-card-kicker">Нет GPU?</div>
+                <h3>vLLM на CPU (можно, но смысла мало)</h3>
+                <p>У vLLM есть CPU-бэкенд для x86 и ARM, а поддержка Apple silicon экспериментальная. Обычно для этого нужна сборка из исходников (см. раздел о CPU в <a href="https://docs.vllm.ai/en/latest/getting_started/installation/" target="_blank" rel="noopener" hreflang="en">документации по установке vLLM</a>). Это работает, но медленно. Преимущества vLLM — в эффективном управлении памятью GPU под высокой нагрузкой, поэтому на CPU вы платите за настройку и теряете почти всю выгоду.</p>
+            </article>
+
             <p class="agent-source">Симулятор использует игрушечные размеры, чтобы показать механизмы; реальный выигрыш зависит от модели, GPU и нагрузки. Источники: <a href="https://arxiv.org/abs/2309.06180" target="_blank" rel="noopener" hreflang="en">Efficient Memory Management for Large Language Model Serving with PagedAttention</a> (Kwon et al., SOSP 2023) и <a href="https://docs.vllm.ai/" target="_blank" rel="noopener" hreflang="en">документация vLLM</a>.</p>
         </div>
     </section>

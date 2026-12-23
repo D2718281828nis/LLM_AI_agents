@@ -379,6 +379,12 @@
                 </table>
             </div>
 
+            <article class="orbit-explain-card orbit-agent-distinction vllm-cpu">
+                <div class="orbit-card-kicker">No GPU?</div>
+                <h3>vLLM on CPU (possible, but not much point)</h3>
+                <p>vLLM has a CPU backend for x86 and ARM, and Apple silicon support is experimental. It usually means building from source (see the CPU section of the <a href="https://docs.vllm.ai/en/latest/getting_started/installation/" target="_blank" rel="noopener">vLLM installation docs</a>). It works, but slowly. vLLM&rsquo;s advantages come from managing GPU memory well under heavy load, so on a CPU you keep the setup cost and lose most of the benefit.</p>
+            </article>
+
             <p class="agent-source">The simulator uses toy sizes to show the mechanisms; real gains depend on the model, GPU and traffic. Sources: <a href="https://arxiv.org/abs/2309.06180" target="_blank" rel="noopener">Efficient Memory Management for Large Language Model Serving with PagedAttention</a> (Kwon et al., SOSP 2023) and the <a href="https://docs.vllm.ai/" target="_blank" rel="noopener">vLLM documentation</a>.</p>
         </div>
     </section>

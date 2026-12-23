@@ -1234,6 +1234,8 @@ body {
 .vllm-section .orbit-facts code { color: var(--accent-color); font-family: var(--font-mono); }
 .vllm-where { margin-bottom: 1.5rem; }
 .vllm-ideas { margin-bottom: 1.5rem; }
+.vllm-cpu { margin-top: 1.5rem; }
+.vllm-cpu a { color: var(--primary-lighter); }
 
 .vllm-pickers { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; margin-bottom: 0.75rem; }
 .vllm-picker { align-items: center; display: flex; flex-wrap: wrap; gap: 0.4rem; }
